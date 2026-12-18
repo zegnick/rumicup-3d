@@ -20,7 +20,7 @@ const SAVED_ATLAS_NORMAL_PATH = 'numbers-atlas-normal.png';
 const AUTO_DOWNLOAD_ATLAS     = false;
 
 const NORMAL_SCALE = new THREE.Vector2(1, 1);
-const NUMBER_CENTER_Y    = 0.35;
+const NUMBER_CENTER_Y    = 0.38;
 const NUMBER_CIRCLE_DIAM = 0.55;
 
 const NUMBER_CELL_H = 48;
@@ -73,25 +73,44 @@ const RUMMIKUB_COLORS = {
   yellow: '#f0a000',
 };
 
-const STACK_Z_STEP  = 0.08;
-const STACK_GAP_X   = 0.5;
-const STACK_COUNT   = 4;
-const STACK_X       = Array.from({ length: STACK_COUNT }, (_, i) => (i - 1.5) * (W + STACK_GAP_X));
-const STACK_JITTER_X = 0.15;
-const STACK_JITTER_Y = 0.15;
+// ─── Stapels: 2×4, rechts, 90° gedraaid ───
+const STACK_ROT_Z    = Math.PI / 2;   // 90° rond Z → landscape tiles
+const STACK_Z_STEP   = 0.08;
+const STACK_GRID_COLS = 2;
+const STACK_GRID_ROWS = 4;
+const STACK_COUNT     = STACK_GRID_COLS * STACK_GRID_ROWS;   // 8
+const STACK_GAP_X     = 0.5;
+const STACK_GAP_Y     = 0.5;
+const STACK_CENTER_X  = 20;   // rechterkant van scherm
+const STACK_CENTER_Y  = 8;    // bovenste helft, zodat play-area eronder is
+const STACK_JITTER_X  = 0.15;
+const STACK_JITTER_Y  = 0.15;
 
-const RACK_SLOTS_PER_ROW = 10;
-const RACK_ROW_COUNT     = 3;
-const RACK_SLOT_COUNT    = RACK_SLOTS_PER_ROW * RACK_ROW_COUNT;
-const RACK_GAP_X         = 0.3;
-const RACK_ROW_START_Y   = -6;
-const RACK_ROW_SPACING   = H + 0.5;
-const RACK_ROW_Y = Array.from(
-  { length: RACK_ROW_COUNT },
-  (_, i) => RACK_ROW_START_Y - i * RACK_ROW_SPACING
-);
+// Na 90° draai: effectieve cel-afmetingen
+const STACK_CELL_W = H;   // 4 (was W)
+const STACK_CELL_H = W;   // 2.7 (was H)
 
-const CAMERA_FIT_MULTIPLIER = 1.4;
+const STACK_X = [];
+const STACK_Y = [];
+for (let i = 0; i < STACK_COUNT; i++) {
+  const col = i % STACK_GRID_COLS;
+  const row = Math.floor(i / STACK_GRID_COLS);
+  STACK_X.push(STACK_CENTER_X + (col - (STACK_GRID_COLS - 1) / 2) * (STACK_CELL_W + STACK_GAP_X));
+  STACK_Y.push(STACK_CENTER_Y + ((STACK_GRID_ROWS - 1) / 2 - row) * (STACK_CELL_H + STACK_GAP_Y));
+}
+
+// ─── Rack: 2 rijen onderaan ───
+const RACK_BASE_COLS = 10;
+const RACK_ROW_COUNT = 2;
+const RACK_GAP_X     = 0.3;
+const RACK_CENTER_X  = -8;
+const RACK_ROW_Y     = [-11, -15.5];
+
+// Camera-fit: tight vertical (rack at bottom), losser horizontal
+const CAMERA_FIT_H_MULT = 1.05;
+const CAMERA_FIT_W_MULT = 1.15;
+const CAMERA_BOTTOM_MARGIN = 0.8;
+
 const ROTATION_ENABLED = false;
 
 const FACE_DOWN_ROT_Y = Math.PI;
@@ -205,25 +224,19 @@ function makeShapeFn(shapeName) {
     switch (shapeName) {
       case 'diamond':
         ctx.beginPath();
-        ctx.moveTo(cx, cy - s);
-        ctx.lineTo(cx + s, cy);
-        ctx.lineTo(cx, cy + s);
-        ctx.lineTo(cx - s, cy);
-        ctx.closePath();
-        ctx.fill();
+        ctx.moveTo(cx, cy - s); ctx.lineTo(cx + s, cy);
+        ctx.lineTo(cx, cy + s); ctx.lineTo(cx - s, cy);
+        ctx.closePath(); ctx.fill();
         break;
       case 'circle':
-        ctx.beginPath();
-        ctx.arc(cx, cy, s, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.beginPath(); ctx.arc(cx, cy, s, 0, Math.PI * 2); ctx.fill();
         break;
       case 'triangle':
         ctx.beginPath();
         ctx.moveTo(cx, cy - s);
         ctx.lineTo(cx + s * 0.87, cy + s * 0.5);
         ctx.lineTo(cx - s * 0.87, cy + s * 0.5);
-        ctx.closePath();
-        ctx.fill();
+        ctx.closePath(); ctx.fill();
         break;
       case 'square':
         ctx.fillRect(cx - s * 0.85, cy - s * 0.85, s * 1.7, s * 1.7);
@@ -237,11 +250,8 @@ function drawSymbolInCell(ctx, symbol, colorHex, cellW, cellH) {
     const imgAspect = symbol.width / symbol.height;
     const cellAspect = cellW / cellH;
     let dw, dh;
-    if (imgAspect > cellAspect) {
-      dw = cellW * SYMBOL_FRAC; dh = dw / imgAspect;
-    } else {
-      dh = cellH * SYMBOL_FRAC; dw = dh * imgAspect;
-    }
+    if (imgAspect > cellAspect) { dw = cellW * SYMBOL_FRAC; dh = dw / imgAspect; }
+    else { dh = cellH * SYMBOL_FRAC; dw = dh * imgAspect; }
     ctx.imageSmoothingEnabled = dw < symbol.width;
     const dx = Math.round((cellW - dw) / 2);
     const dy = Math.round((cellH - dh) / 2);
@@ -259,11 +269,8 @@ function drawSymbolSilhouette(ctx, symbol, cellW, cellH) {
     const imgAspect = symbol.width / symbol.height;
     const cellAspect = cellW / cellH;
     let dw, dh;
-    if (imgAspect > cellAspect) {
-      dw = cellW * SYMBOL_FRAC; dh = dw / imgAspect;
-    } else {
-      dh = cellH * SYMBOL_FRAC; dw = dh * imgAspect;
-    }
+    if (imgAspect > cellAspect) { dw = cellW * SYMBOL_FRAC; dh = dw / imgAspect; }
+    else { dh = cellH * SYMBOL_FRAC; dw = dh * imgAspect; }
     tctx.imageSmoothingEnabled = dw < symbol.width;
     const dx = Math.round((cellW - dw) / 2);
     const dy = Math.round((cellH - dh) / 2);
@@ -413,48 +420,14 @@ function printRules() {
 ════════════════════════════════════════════════════════════════
                      RUMMIKUB SPELREGELS
 ════════════════════════════════════════════════════════════════
-
-DOEL
-  Wees de eerste speler die al zijn stenen op tafel legt.
-
-STEENSOORTEN (108 stuks)
-  • 4 kleuren: zwart, blauw, rood, geel
-  • Nummers 1–13 (elke combinatie 2× = 104 stenen)
-  • 4 jokers (1 per kleur, als wildcard)
-
-GELDIGE MELDS
-  1. GROEP (set):
-     • 3 of 4 stenen met HETZELFDE nummer
-     • Verschillende kleuren
-     • Voorbeeld: 7-zwart, 7-blauw, 7-rood
-
-  2. REEKS (run):
-     • 3 of meer OPEENVOLGENDE nummers
-     • Zelfde kleur
-     • Voorbeeld: 5-blauw, 6-blauw, 7-blauw, 8-blauw
-
-JOKER-REGELS
-  • Joker vervangt elke steen (kleur + nummer)
-  • In een groep: vult ontbrekende kleur
-  • In een reeks: vult ontbrekend nummer
-  • Op tafel moet een joker altijd vervangbaar zijn
-    door een echte steen
-
-SPELVERLOOP
-  • Elke speler begint met 14 stenen op zijn rack
-  • Om de beurt: leg stenen uit je rack op tafel
-  • Eerste beurt: som van je eerste meld ≥ 30 punten
-  • Eerste meld: alleen eigen stenen, geen aanpassingen
-  • Daarna: je mag bestaande melds aanpassen/uitbreiden
-  • Aan het eind van je beurt: minstens 1 steen gespeeld
-
-PUNTENTELLING
-  • Genummerde stenen: waarde = nummer (1–13)
-  • Joker: 30 punten (bij overgebleven stenen aan het eind)
-
-WINNAAR
-  • Eerste speler met leeg rack
-
+DOEL: wees de eerste speler die al zijn stenen op tafel legt.
+STENEN: 108 (4 kleuren × 13 nummers × 2 + 4 jokers)
+MELDS:
+  • GROEP: 3–4 stenen, zelfde nummer, verschillende kleuren
+  • REEKS: 3+ opeenvolgend, zelfde kleur
+JOKER: wildcard, altijd vervangbaar door echte steen
+START: 14 stenen per speler; eerste meld ≥ 30 punten
+PUNTEN: nummer = waarde, joker = 30
 ════════════════════════════════════════════════════════════════
   `);
 }
@@ -467,7 +440,6 @@ function isValidGroup(tiles) {
   if (tiles.length < 3 || tiles.length > 4) return false;
   const nonJokers = tiles.filter(t => t.atlasCol !== JOKER_COL);
   if (nonJokers.length === 0) return false;
-
   const number = nonJokers[0].atlasCol + 1;
   const usedColors = new Set();
   for (const t of nonJokers) {
@@ -483,22 +455,18 @@ function isValidRun(tiles) {
   const nonJokers = tiles.filter(t => t.atlasCol !== JOKER_COL);
   const jokers = tiles.filter(t => t.atlasCol === JOKER_COL);
   if (nonJokers.length === 0) return false;
-
   const color = nonJokers[0].colorIdx;
   if (!nonJokers.every(t => t.colorIdx === color)) return false;
-
   const numbers = nonJokers.map(t => t.atlasCol + 1).sort((a, b) => a - b);
   for (let i = 1; i < numbers.length; i++) {
     if (numbers[i] === numbers[i - 1]) return false;
   }
-
   let gaps = 0;
   for (let i = 1; i < numbers.length; i++) {
     gaps += numbers[i] - numbers[i - 1] - 1;
   }
   const extra = jokers.length - gaps;
   if (extra < 0) return false;
-
   const min = numbers[0];
   const max = numbers[numbers.length - 1];
   for (let x = 0; x <= extra; x++) {
@@ -517,7 +485,6 @@ function validateMeld(tiles) {
     points: tiles.reduce((sum, t) => sum + tilePoints(t), 0),
   };
 }
-// ══════════════════════════════════════════════════════
 
 // ═══════════════════ SETUP ═══════════════════
 const { geometry: separatedGeo } = createSeparatedUVs(originalGeometry, W, H, D);
@@ -537,7 +504,6 @@ if (USE_SAVED_ATLAS) {
   numberColorTex = await loader.loadAsync(SAVED_ATLAS_COLOR_PATH);
   numberColorTex.colorSpace = THREE.SRGBColorSpace;
   numberColorTex.flipY = true;
-
   numberNormalTex = await loader.loadAsync(SAVED_ATLAS_NORMAL_PATH);
   numberNormalTex.colorSpace = THREE.NoColorSpace;
   numberNormalTex.flipY = true;
@@ -549,7 +515,6 @@ if (USE_SAVED_ATLAS) {
     const tex = await loader.loadAsync(path);
     jokerImages[colorName] = tex.image;
   }
-
   const symbolSources = {};
   if (SYMBOL_ENABLED) {
     for (const colorName of COLOR_ROWS) {
@@ -562,7 +527,6 @@ if (USE_SAVED_ATLAS) {
       }
     }
   }
-
   const { colorCanvas, normalCanvas } = buildNumberAtlas(jokerImages, symbolSources);
 
   numberColorTex = new THREE.CanvasTexture(colorCanvas);
@@ -577,19 +541,6 @@ if (USE_SAVED_ATLAS) {
     downloadCanvas(colorCanvas, SAVED_ATLAS_COLOR_PATH);
     downloadCanvas(normalCanvas, SAVED_ATLAS_NORMAL_PATH);
   }
-}
-
-// ═══════════════════ RACK-POSITIES ═══════════════════
-const RACK_SLOT_SPACING = W + RACK_GAP_X;
-const rackSlotPositions = [];
-for (let i = 0; i < RACK_SLOT_COUNT; i++) {
-  const row = Math.floor(i / RACK_SLOTS_PER_ROW);
-  const col = i % RACK_SLOTS_PER_ROW;
-  rackSlotPositions.push({
-    x: (col - (RACK_SLOTS_PER_ROW - 1) / 2) * RACK_SLOT_SPACING,
-    y: RACK_ROW_Y[row],
-    z: 0,
-  });
 }
 
 function shuffleArray(arr) {
@@ -620,38 +571,65 @@ for (let colorIdx = 0; colorIdx < 4; colorIdx++) {
 
 shuffleArray(allSpecs);
 
-const TILES_PER_STACK = allSpecs.length / STACK_COUNT;
+const tileCount = allSpecs.length;
 
-const tileData = [];
-for (let stackIdx = 0; stackIdx < STACK_COUNT; stackIdx++) {
-  for (let level = 0; level < TILES_PER_STACK; level++) {
-    const spec = allSpecs[stackIdx * TILES_PER_STACK + level];
-    const stackZ = level * STACK_Z_STEP;
-    const jit = randomJitter();
+// 108 / 8 = 13.5 → 4×14, 4×13
+const stackSizes = Array.from({ length: STACK_COUNT }, (_, s) => {
+  const base = Math.floor(tileCount / STACK_COUNT);
+  const extra = tileCount % STACK_COUNT;
+  return base + (s < extra ? 1 : 0);
+});
 
-    tileData.push({
-      colorIdx: spec.colorIdx,
-      atlasRow: spec.colorIdx,
-      atlasCol: spec.isJoker ? JOKER_COL : (spec.number - 1),
-      stackIdx,
-      stackLevel: level,
-      stackPos: { x: STACK_X[stackIdx] + jit.x, y: jit.y, z: stackZ },
-      curX: STACK_X[stackIdx] + jit.x,
-      curY: jit.y,
-      curZ: stackZ,
-      curRotY: FACE_DOWN_ROT_Y,
-      state: 'stack',
-      rackSlot: -1,
-      animating: false,
-      animStart: 0,
-      animFrom: null,
-      animTo: null,
-      animDuration: 400,
-    });
+const indexToStack = new Array(tileCount);
+const indexToLevel = new Array(tileCount);
+{
+  let idx = 0;
+  for (let s = 0; s < STACK_COUNT; s++) {
+    for (let l = 0; l < stackSizes[s]; l++) {
+      indexToStack[idx] = s;
+      indexToLevel[idx] = l;
+      idx++;
+    }
   }
 }
 
-const tileCount = tileData.length;
+const tileData = [];
+for (let i = 0; i < tileCount; i++) {
+  const spec = allSpecs[i];
+  const stackIdx = indexToStack[i];
+  const level = indexToLevel[i];
+  const stackZ = level * STACK_Z_STEP;
+  const jit = randomJitter();
+
+  tileData.push({
+    colorIdx: spec.colorIdx,
+    atlasRow: spec.colorIdx,
+    atlasCol: spec.isJoker ? JOKER_COL : (spec.number - 1),
+    stackIdx,
+    stackLevel: level,
+    stackPos: {
+      x: STACK_X[stackIdx] + jit.x,
+      y: STACK_Y[stackIdx] + jit.y,
+      z: stackZ,
+    },
+    curX: STACK_X[stackIdx] + jit.x,
+    curY: STACK_Y[stackIdx] + jit.y,
+    curZ: stackZ,
+    curRotY: FACE_DOWN_ROT_Y,
+    curRotZ: STACK_ROT_Z,
+    state: 'stack',
+    rackSlot: -1,
+    animating: false,
+    animStart: 0,
+    animFrom: null,
+    animTo: null,
+    animDuration: 400,
+  });
+}
+
+console.log(`Totaal: ${tileCount} stenen · ${STACK_COUNT} stapels · ${stackSizes.join(', ')}`);
+console.log(`Stapels: 2×4 grid, rechts, 90° gedraaid (${STACK_CELL_W}×${STACK_CELL_H} per cel)`);
+console.log(`Rack: ${RACK_BASE_COLS} kolommen basis, 2 rijen, groeit dynamisch`);
 
 // ═══════════════════ MATERIALEN ═══════════════════
 const baseMaterial = new THREE.MeshStandardMaterial({
@@ -730,34 +708,147 @@ if (SYMBOL_ENABLED) {
 baseMesh.frustumCulled = false;
 numberMesh.frustumCulled = false;
 
-// Handmatige bounding sphere zodat raycast alle posities dekt (ook rack)
-baseMesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, -8, 0), 30);
-
 scene.add(baseMesh);
 scene.add(numberMesh);
 if (symbolMesh) scene.add(symbolMesh);
 
-// ═══════════════════ CAMERA AUTO-FIT ═══════════════════
-const bbox = new THREE.Box3();
-for (let stackIdx = 0; stackIdx < STACK_COUNT; stackIdx++) {
-  const x = STACK_X[stackIdx];
-  const maxZ = (TILES_PER_STACK - 1) * STACK_Z_STEP + D / 2;
-  bbox.expandByPoint(new THREE.Vector3(x - W / 2, -H / 2 - STACK_JITTER_Y, -D / 2));
-  bbox.expandByPoint(new THREE.Vector3(x + W / 2, H / 2 + STACK_JITTER_Y, maxZ));
-}
-for (const pos of rackSlotPositions) {
-  bbox.expandByPoint(new THREE.Vector3(pos.x - W / 2, pos.y - H / 2, -D / 2));
-  bbox.expandByPoint(new THREE.Vector3(pos.x + W / 2, pos.y + H / 2, D / 2));
+// ═══════════════════ RACK STATE ═══════════════════
+const rackTiles = [];
+
+function getRackColumns() {
+  return Math.max(RACK_BASE_COLS, Math.ceil(rackTiles.length / RACK_ROW_COUNT));
 }
 
-const size = bbox.getSize(new THREE.Vector3());
-const center = bbox.getCenter(new THREE.Vector3());
-const fovRad = THREE.MathUtils.degToRad(camera.fov);
-const fitH = size.y / (2 * Math.tan(fovRad / 2));
-const fitW = size.x / (2 * Math.tan(fovRad / 2)) / camera.aspect;
-const distance = Math.max(fitH, fitW) * CAMERA_FIT_MULTIPLIER;
-camera.position.set(center.x, center.y, center.z + distance);
-camera.lookAt(center);
+function getRackTileTargetPos(tileIdx) {
+  const slot = rackTiles.indexOf(tileIdx);
+  if (slot < 0) return null;
+  const cols = getRackColumns();
+  const row = slot % RACK_ROW_COUNT;
+  const col = Math.floor(slot / RACK_ROW_COUNT);
+  return {
+    x: RACK_CENTER_X + (col - (cols - 1) / 2) * (W + RACK_GAP_X),
+    y: RACK_ROW_Y[row],
+    z: 0,
+    rotY: FACE_UP_ROT_Y,
+    rotZ: 0,
+  };
+}
+
+function relayoutRack() {
+  for (const tileIdx of rackTiles) {
+    const tile = tileData[tileIdx];
+    const target = getRackTileTargetPos(tileIdx);
+    if (!target) continue;
+    const needsMove =
+      Math.abs(tile.curX - target.x) > 0.01 ||
+      Math.abs(tile.curY - target.y) > 0.01 ||
+      Math.abs(tile.curZ - target.z) > 0.01 ||
+      Math.abs(tile.curRotY - target.rotY) > 0.01 ||
+      Math.abs(tile.curRotZ - target.rotZ) > 0.01;
+    if (needsMove) {
+      tile.animating = true;
+      tile.animStart = performance.now();
+      tile.animFrom = {
+        x: tile.curX, y: tile.curY, z: tile.curZ,
+        rotY: tile.curRotY, rotZ: tile.curRotZ,
+      };
+      tile.animTo = target;
+    }
+  }
+}
+
+function takeFromStack(tileIdx) {
+  const tile = tileData[tileIdx];
+  if (tile.state !== 'stack') return;
+  rackTiles.push(tileIdx);
+  tile.state = 'rack';
+  tile.rackSlot = rackTiles.length - 1;
+  relayoutRack();
+  refitCamera();
+}
+
+function returnToStack(tileIdx) {
+  const tile = tileData[tileIdx];
+  const idx = rackTiles.indexOf(tileIdx);
+  if (idx < 0) return;
+  rackTiles.splice(idx, 1);
+  tile.state = 'stack';
+  tile.rackSlot = -1;
+  tile.animating = true;
+  tile.animStart = performance.now();
+  tile.animFrom = {
+    x: tile.curX, y: tile.curY, z: tile.curZ,
+    rotY: tile.curRotY, rotZ: tile.curRotZ,
+  };
+  tile.animTo = {
+    x: tile.stackPos.x, y: tile.stackPos.y, z: tile.stackPos.z,
+    rotY: FACE_DOWN_ROT_Y, rotZ: STACK_ROT_Z,
+  };
+  relayoutRack();
+  refitCamera();
+}
+
+// ═══════════════════ CAMERA AUTO-FIT ═══════════════════
+function refitCamera() {
+  const bbox = new THREE.Box3();
+
+  // Rack-area
+  const cols = getRackColumns();
+  const rackWidth = cols * (W + RACK_GAP_X);
+  bbox.expandByPoint(new THREE.Vector3(
+    RACK_CENTER_X - rackWidth / 2,
+    RACK_ROW_Y[1] - H / 2,
+    -D / 2
+  ));
+  bbox.expandByPoint(new THREE.Vector3(
+    RACK_CENTER_X + rackWidth / 2,
+    RACK_ROW_Y[0] + H / 2,
+    D / 2
+  ));
+
+  // Stacks (8 stuks, 2×4, 90° gedraaid)
+  const maxStackSize = Math.max(...stackSizes);
+  const maxStackZ = (maxStackSize - 1) * STACK_Z_STEP + D / 2;
+  for (let i = 0; i < STACK_COUNT; i++) {
+    const sx = STACK_X[i];
+    const sy = STACK_Y[i];
+    bbox.expandByPoint(new THREE.Vector3(
+      sx - STACK_CELL_W / 2,
+      sy - STACK_CELL_H / 2 - STACK_JITTER_Y,
+      -D / 2
+    ));
+    bbox.expandByPoint(new THREE.Vector3(
+      sx + STACK_CELL_W / 2,
+      sy + STACK_CELL_H / 2 + STACK_JITTER_Y,
+      maxStackZ
+    ));
+  }
+
+  const size = bbox.getSize(new THREE.Vector3());
+  const center = bbox.getCenter(new THREE.Vector3());
+  const fovRad = THREE.MathUtils.degToRad(camera.fov);
+  const tanHalfFov = Math.tan(fovRad / 2);
+
+  // Horizontaal en verticaal apart fitten
+  const fitW = size.x / (2 * tanHalfFov) / camera.aspect;
+  const fitH = size.y / (2 * tanHalfFov);
+  const distance = Math.max(fitH * CAMERA_FIT_H_MULT, fitW * CAMERA_FIT_W_MULT);
+
+  // Frustum-hoogte op dit afstand (op z=0 vlak)
+  const frustumHeight = 2 * tanHalfFov * distance;
+
+  // Positioneer camera zodat de onderkant van het rack
+  // netjes boven de onderkant van het scherm ligt
+  const rackBottomY = bbox.min.y;
+  const targetY = rackBottomY + frustumHeight / 2 - CAMERA_BOTTOM_MARGIN;
+
+  camera.position.set(center.x, targetY, center.z + distance);
+  camera.lookAt(center.x, targetY, center.z);
+
+  // Raycast-bounding sphere dekt hele scene
+  const playRadius = size.length() * 0.85;
+  baseMesh.boundingSphere = new THREE.Sphere(center.clone(), playRadius);
+}
 
 // ═══════════════════ LICHT ═══════════════════
 const dirLight = new THREE.DirectionalLight(0xffffff, 2.5);
@@ -765,47 +856,15 @@ dirLight.position.set(5, 10, 7);
 scene.add(dirLight);
 scene.add(new THREE.AmbientLight(0xffffff, 0.4));
 
-// ═══════════════════ RACK-BEHEER ═══════════════════
-const rackOccupant = new Array(RACK_SLOT_COUNT).fill(null);
-
-function findNextEmptyRackSlot() {
-  for (let i = 0; i < RACK_SLOT_COUNT; i++) {
-    if (rackOccupant[i] === null) return i;
-  }
-  return -1;
-}
-
-function takeFromStack(tileIndex, rackSlot) {
-  const tile = tileData[tileIndex];
-  const target = rackSlotPositions[rackSlot];
-  tile.state = 'rack';
-  tile.rackSlot = rackSlot;
-  rackOccupant[rackSlot] = tileIndex;
-  tile.animating = true;
-  tile.animStart = performance.now();
-  tile.animFrom = { x: tile.curX, y: tile.curY, z: tile.curZ, rotY: tile.curRotY };
-  tile.animTo   = { x: target.x, y: target.y, z: target.z, rotY: FACE_UP_ROT_Y };
-}
-
-function returnToStack(tileIndex) {
-  const tile = tileData[tileIndex];
-  rackOccupant[tile.rackSlot] = null;
-  tile.state = 'stack';
-  tile.rackSlot = -1;
-  tile.animating = true;
-  tile.animStart = performance.now();
-  tile.animFrom = { x: tile.curX, y: tile.curY, z: tile.curZ, rotY: tile.curRotY };
-  tile.animTo   = { x: tile.stackPos.x, y: tile.stackPos.y, z: tile.stackPos.z, rotY: FACE_DOWN_ROT_Y };
-}
-
 // ═══════════════════ HUD ═══════════════════
 const hud = document.createElement('div');
 hud.style.cssText = 'position:fixed;top:10px;left:10px;color:#fff;font-family:sans-serif;font-size:14px;z-index:999;background:rgba(0,0,0,0.5);padding:6px 10px;border-radius:4px;';
 document.body.appendChild(hud);
 
 function updateHUD(lastPick) {
-  const count = rackOccupant.filter(x => x !== null).length;
-  let text = `Rack: ${count}/${RACK_SLOT_COUNT}`;
+  const count = rackTiles.length;
+  const cols = getRackColumns();
+  let text = `Rack: ${count} (${cols}×2)`;
   if (lastPick) text += ` · Last: ${lastPick}`;
   hud.textContent = text;
 }
@@ -814,6 +873,7 @@ updateHUD();
 // ═══════════════════ RESET ═══════════════════
 function resetAndReshuffle() {
   shuffleArray(allSpecs);
+  rackTiles.length = 0;
 
   for (let i = 0; i < tileCount; i++) {
     const tile = tileData[i];
@@ -823,19 +883,24 @@ function resetAndReshuffle() {
     tile.atlasRow = spec.colorIdx;
     tile.atlasCol = spec.isJoker ? JOKER_COL : (spec.number - 1);
 
-    const stackIdx = Math.floor(i / TILES_PER_STACK);
-    const level = i % TILES_PER_STACK;
+    const stackIdx = indexToStack[i];
+    const level = indexToLevel[i];
     const stackZ = level * STACK_Z_STEP;
     const jit = randomJitter();
 
     tile.stackIdx = stackIdx;
     tile.stackLevel = level;
-    tile.stackPos = { x: STACK_X[stackIdx] + jit.x, y: jit.y, z: stackZ };
+    tile.stackPos = {
+      x: STACK_X[stackIdx] + jit.x,
+      y: STACK_Y[stackIdx] + jit.y,
+      z: stackZ,
+    };
 
     tile.curX = tile.stackPos.x;
     tile.curY = tile.stackPos.y;
     tile.curZ = tile.stackPos.z;
     tile.curRotY = FACE_DOWN_ROT_Y;
+    tile.curRotZ = STACK_ROT_Z;
     tile.animating = false;
     tile.state = 'stack';
     tile.rackSlot = -1;
@@ -849,13 +914,14 @@ function resetAndReshuffle() {
     }
   }
 
-  rackOccupant.fill(null);
   numberGeometry.attributes.aAtlasOffset.needsUpdate = true;
   if (SYMBOL_ENABLED && symbolGeometry) {
     symbolGeometry.attributes.aAtlasOffset.needsUpdate = true;
   }
 
+  refitCamera();
   updateHUD();
+  console.log('Reset: opnieuw geshuffeld + ge-jitterd');
 }
 
 const resetBtn = document.createElement('button');
@@ -882,10 +948,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   if (tile.animating) return;
 
   if (tile.state === 'stack') {
-    const slot = findNextEmptyRackSlot();
-    if (slot === -1) return;
-    takeFromStack(id, slot);
-
+    takeFromStack(id);
     const colorName = COLOR_ROWS[tile.atlasRow];
     const value = tile.atlasCol === JOKER_COL ? 'JOKER' : (tile.atlasCol + 1);
     updateHUD(`${colorName} ${value}`);
@@ -897,11 +960,14 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
 
 // ═══════════════════ ANIMATIE-LOOP ═══════════════════
 const dummy = new THREE.Object3D();
+const _euler = new THREE.Euler(0, 0, 0, 'XYZ');
+const _vec = new THREE.Vector3();
+const _localNumOffset = new THREE.Vector3(0, NUMBER_PLANE_Y, D / 2 + 0.01);
+const _localSymOffset = new THREE.Vector3(0, SYMBOL_PLANE_Y, D / 2 + 0.01);
 
 renderer.setAnimationLoop(() => {
   const now = performance.now();
-  const angle = ROTATION_ENABLED ? (now / 2000) : 0;
-  const offsetZ = D / 2 + 0.01;
+  const globalAngle = ROTATION_ENABLED ? (now / 2000) : 0;
 
   for (let i = 0; i < tileCount; i++) {
     const tile = tileData[i];
@@ -914,6 +980,7 @@ renderer.setAnimationLoop(() => {
       tile.curY = tile.animFrom.y + (tile.animTo.y - tile.animFrom.y) * eased;
       tile.curZ = tile.animFrom.z + (tile.animTo.z - tile.animFrom.z) * eased;
       tile.curRotY = tile.animFrom.rotY + (tile.animTo.rotY - tile.animFrom.rotY) * eased;
+      tile.curRotZ = tile.animFrom.rotZ + (tile.animTo.rotZ - tile.animFrom.rotZ) * eased;
 
       if (t >= 1) {
         tile.animating = false;
@@ -921,35 +988,34 @@ renderer.setAnimationLoop(() => {
         tile.curY = tile.animTo.y;
         tile.curZ = tile.animTo.z;
         tile.curRotY = tile.animTo.rotY;
+        tile.curRotZ = tile.animTo.rotZ;
       }
     }
 
-    const totalRotY = tile.curRotY + angle;
-    const sinR = Math.sin(totalRotY);
-    const cosR = Math.cos(totalRotY);
+    const totalRotY = tile.curRotY + globalAngle;
+    const totalRotZ = tile.curRotZ;
+
+    // Basis-mesh: rotatie is (0, totalRotY, totalRotZ)
+    _euler.set(0, totalRotY, totalRotZ, 'XYZ');
 
     dummy.position.set(tile.curX, tile.curY, tile.curZ);
-    dummy.rotation.set(0, totalRotY, 0);
+    dummy.rotation.copy(_euler);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     baseMesh.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(
-      tile.curX + offsetZ * sinR,
-      tile.curY + NUMBER_PLANE_Y,
-      tile.curZ + offsetZ * cosR
-    );
-    dummy.rotation.set(0, totalRotY, 0);
+    // Nummer-vlak: lokale offset roteren met tile-rotatie
+    _vec.copy(_localNumOffset).applyEuler(_euler);
+    dummy.position.set(tile.curX + _vec.x, tile.curY + _vec.y, tile.curZ + _vec.z);
+    dummy.rotation.copy(_euler);
     dummy.updateMatrix();
     numberMesh.setMatrixAt(i, dummy.matrix);
 
+    // Symbool-vlak
     if (symbolMesh) {
-      dummy.position.set(
-        tile.curX + offsetZ * sinR,
-        tile.curY + SYMBOL_PLANE_Y,
-        tile.curZ + offsetZ * cosR
-      );
-      dummy.rotation.set(0, totalRotY, 0);
+      _vec.copy(_localSymOffset).applyEuler(_euler);
+      dummy.position.set(tile.curX + _vec.x, tile.curY + _vec.y, tile.curZ + _vec.z);
+      dummy.rotation.copy(_euler);
       dummy.updateMatrix();
       symbolMesh.setMatrixAt(i, dummy.matrix);
     }
@@ -963,4 +1029,5 @@ renderer.setAnimationLoop(() => {
 });
 
 // ═══════════════════ START ═══════════════════
+refitCamera();
 printRules();
