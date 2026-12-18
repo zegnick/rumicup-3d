@@ -14,7 +14,7 @@ const JOKER_IMAGE_PATHS = {
   yellow: 'joker-yellow.png',
 };
 
-const USE_SAVED_ATLAS         = true;
+const USE_SAVED_ATLAS         = true;    // ← eenmalig false om opnieuw te bouwen
 const SAVED_ATLAS_COLOR_PATH  = 'numbers-atlas-color.png';
 const SAVED_ATLAS_NORMAL_PATH = 'numbers-atlas-normal.png';
 const AUTO_DOWNLOAD_ATLAS     = false;
@@ -26,8 +26,11 @@ const NUMBER_CIRCLE_DIAM = 0.55;
 const NUMBER_CELL_H = 48;
 const NUMBER_CELL_W = 48;
 const NUMBER_CELL_DIAM_FRAC = 0.98;
-const JOKER_IMAGE_FRAC      = 0.95;
-const JOKER_EMBOSS          = true;
+
+// Pixel-perfect: 36×36 bron in 48×48 cel → 0.75 = exact 1:1, gecentreerd
+const JOKER_IMAGE_SIZE_PX = 36;
+const JOKER_IMAGE_FRAC    = JOKER_IMAGE_SIZE_PX / NUMBER_CELL_H;   // 0.75
+const JOKER_EMBOSS        = true;
 
 const NUMBER_PLANE_SIZE = NUMBER_CIRCLE_DIAM * Math.min(W, H);
 const NUMBER_PLANE_Y    = (0.5 - NUMBER_CENTER_Y) * H;
@@ -47,17 +50,14 @@ const RUMMIKUB_COLORS = {
   yellow: '#f0a000',
 };
 
-// ─── Stapels ───
 const STACK_Z_STEP  = 0.08;
 const STACK_GAP_X   = 0.5;
 const STACK_COUNT   = 4;
 const STACK_X       = Array.from({ length: STACK_COUNT }, (_, i) => (i - 1.5) * (W + STACK_GAP_X));
 
-// Jitter: kleine willekeurige offset per steen in X/Y voor rommelige look
 const STACK_JITTER_X = 0.15;
 const STACK_JITTER_Y = 0.15;
 
-// ─── Rack ───
 const RACK_SLOTS_PER_ROW = 10;
 const RACK_ROW_COUNT     = 3;
 const RACK_SLOT_COUNT    = RACK_SLOTS_PER_ROW * RACK_ROW_COUNT;
@@ -160,6 +160,7 @@ function drawNumberInCell(ctx, text, colorHex, cellW, cellH) {
   ctx.fillText(String(text), cellW / 2, cellH / 2);
 }
 
+// Pixel-perfect joker: 36×36 bron → 36×36 dest in 48×48 cel
 function drawJokerInCell(ctx, img, cellW, cellH) {
   const imgAspect = img.width / img.height;
   const cellAspect = cellW / cellH;
@@ -169,10 +170,11 @@ function drawJokerInCell(ctx, img, cellW, cellH) {
   } else {
     dh = cellH * JOKER_IMAGE_FRAC; dw = dh * imgAspect;
   }
+  // nearest neighbor bij upscalen of 1:1, smooth alleen bij downscalen
   ctx.imageSmoothingEnabled = dw < img.width;
-  const dx = (cellW - dw) / 2;
-  const dy = (cellH - dh) / 2;
-  ctx.drawImage(img, dx, dy, dw, dh);
+  const dx = Math.round((cellW - dw) / 2);
+  const dy = Math.round((cellH - dh) / 2);
+  ctx.drawImage(img, dx, dy, Math.round(dw), Math.round(dh));
 }
 
 function buildNumberAtlas(jokerImages) {
@@ -315,6 +317,14 @@ if (USE_SAVED_ATLAS) {
     if (!path) continue;
     const tex = await loader.loadAsync(path);
     jokerImages[colorName] = tex.image;
+
+    // Waarschuwing als de afbeelding niet 36×36 is (dan is 0.75 niet exact 1:1)
+    if (tex.image.width !== JOKER_IMAGE_SIZE_PX || tex.image.height !== JOKER_IMAGE_SIZE_PX) {
+      console.warn(
+        `Joker "${colorName}" is ${tex.image.width}×${tex.image.height} ` +
+        `(verwacht ${JOKER_IMAGE_SIZE_PX}×${JOKER_IMAGE_SIZE_PX} voor pixel-perfect 1:1)`
+      );
+    }
   }
   const { colorCanvas, normalCanvas } = buildNumberAtlas(jokerImages);
 
@@ -546,10 +556,8 @@ updateHUD();
 
 // ═══════════════════ RESET (reshuffle + jitter + instant snap) ═══════════════════
 function resetAndReshuffle() {
-  // 1. Nieuwe shuffle
   shuffleArray(allSpecs);
 
-  // 2. Alle stenen opnieuw toewijzen + snap naar nieuwe positie (face-down)
   for (let i = 0; i < tileCount; i++) {
     const tile = tileData[i];
     const spec = allSpecs[i];
@@ -567,7 +575,6 @@ function resetAndReshuffle() {
     tile.stackLevel = level;
     tile.stackPos = { x: STACK_X[stackIdx] + jit.x, y: jit.y, z: stackZ };
 
-    // Instant snap naar stack, face-down
     tile.curX = tile.stackPos.x;
     tile.curY = tile.stackPos.y;
     tile.curZ = tile.stackPos.z;
@@ -576,15 +583,11 @@ function resetAndReshuffle() {
     tile.state = 'stack';
     tile.rackSlot = -1;
 
-    // Atlas-offset voor deze instantie bijwerken
     atlasOffsets[i * 2]     = tile.atlasCol / ATLAS_COLS;
     atlasOffsets[i * 2 + 1] = 1 - (tile.atlasRow + 1) / ATLAS_ROWS;
   }
 
-  // 3. Rack leegmaken
   rackOccupant.fill(null);
-
-  // 4. Atlas-attribute naar GPU sturen
   numberGeometry.attributes.aAtlasOffset.needsUpdate = true;
 
   updateHUD();
