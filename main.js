@@ -14,33 +14,59 @@ const JOKER_IMAGE_PATHS = {
   yellow: 'joker-yellow.png',
 };
 
-const USE_SAVED_ATLAS         = true;    // ← eenmalig false om opnieuw te bouwen
+const USE_SAVED_ATLAS         = false;
 const SAVED_ATLAS_COLOR_PATH  = 'numbers-atlas-color.png';
 const SAVED_ATLAS_NORMAL_PATH = 'numbers-atlas-normal.png';
 const AUTO_DOWNLOAD_ATLAS     = false;
 
 const NORMAL_SCALE = new THREE.Vector2(1, 1);
-const NUMBER_CENTER_Y    = 0.35;
+const NUMBER_CENTER_Y    = 0.38;
 const NUMBER_CIRCLE_DIAM = 0.55;
 
 const NUMBER_CELL_H = 48;
 const NUMBER_CELL_W = 48;
 const NUMBER_CELL_DIAM_FRAC = 0.98;
 
-// Pixel-perfect: 36×36 bron in 48×48 cel → 0.75 = exact 1:1, gecentreerd
 const JOKER_IMAGE_SIZE_PX = 36;
-const JOKER_IMAGE_FRAC    = JOKER_IMAGE_SIZE_PX / NUMBER_CELL_H;   // 0.75
+const JOKER_IMAGE_FRAC    = JOKER_IMAGE_SIZE_PX / NUMBER_CELL_H;
 const JOKER_EMBOSS        = true;
+
+// ─── Symbolen ───
+const SYMBOL_ENABLED   = true;
+const SYMBOL_COL       = 14;               // nieuwe kolom in atlas
+const SYMBOL_IMAGE_SIZE_PX = 36;           // pixel-perfect source
+const SYMBOL_FRAC      = SYMBOL_IMAGE_SIZE_PX / NUMBER_CELL_H;  // 0.75
+const SYMBOL_CENTER_Y  = 0.78;             // fractie vanaf bovenkant +Z-vlak
+const SYMBOL_PLANE_SIZE = 0.9;             // vlak-grootte (bevat padding)
+const SYMBOL_EMBOSS    = true;
+
+// Afbeeldingspaden per kleur — null = gebruik ingebouwde vorm
+const SYMBOL_IMAGE_PATHS = {
+  black:  null,
+  blue:   null,
+  red:    null,
+  yellow: null,
+};
+
+// Ingebouwde vormen (gebruikt als pad null is)
+const SYMBOL_BUILTIN_SHAPES = {
+  black:  'diamond',
+  blue:   'circle',
+  red:    'triangle',
+  yellow: 'square',
+};
+// ─── Einde symbolen ───
 
 const NUMBER_PLANE_SIZE = NUMBER_CIRCLE_DIAM * Math.min(W, H);
 const NUMBER_PLANE_Y    = (0.5 - NUMBER_CENTER_Y) * H;
+const SYMBOL_PLANE_Y    = (0.5 - SYMBOL_CENTER_Y) * H;
 
 const EMBOSS_STRENGTH = 1.1;
 const EMBOSS_BLUR     = 1;
 
 const COLOR_ROWS = ['black', 'blue', 'red', 'yellow'];
 const JOKER_COL  = 13;
-const ATLAS_COLS = 14;
+const ATLAS_COLS = SYMBOL_ENABLED ? 15 : 14;
 const ATLAS_ROWS = 4;
 
 const RUMMIKUB_COLORS = {
@@ -54,7 +80,6 @@ const STACK_Z_STEP  = 0.08;
 const STACK_GAP_X   = 0.5;
 const STACK_COUNT   = 4;
 const STACK_X       = Array.from({ length: STACK_COUNT }, (_, i) => (i - 1.5) * (W + STACK_GAP_X));
-
 const STACK_JITTER_X = 0.15;
 const STACK_JITTER_Y = 0.15;
 
@@ -160,7 +185,6 @@ function drawNumberInCell(ctx, text, colorHex, cellW, cellH) {
   ctx.fillText(String(text), cellW / 2, cellH / 2);
 }
 
-// Pixel-perfect joker: 36×36 bron → 36×36 dest in 48×48 cel
 function drawJokerInCell(ctx, img, cellW, cellH) {
   const imgAspect = img.width / img.height;
   const cellAspect = cellW / cellH;
@@ -170,14 +194,96 @@ function drawJokerInCell(ctx, img, cellW, cellH) {
   } else {
     dh = cellH * JOKER_IMAGE_FRAC; dw = dh * imgAspect;
   }
-  // nearest neighbor bij upscalen of 1:1, smooth alleen bij downscalen
   ctx.imageSmoothingEnabled = dw < img.width;
   const dx = Math.round((cellW - dw) / 2);
   const dy = Math.round((cellH - dh) / 2);
   ctx.drawImage(img, dx, dy, Math.round(dw), Math.round(dh));
 }
 
-function buildNumberAtlas(jokerImages) {
+// ─── Ingebouwde symbool-vormen ───
+function makeShapeFn(shapeName) {
+  return (ctx, w, h, color) => {
+    const cx = w / 2, cy = h / 2;
+    const s = Math.min(w, h) * SYMBOL_FRAC * 0.45;
+    ctx.fillStyle = color;
+    switch (shapeName) {
+      case 'diamond':
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - s);
+        ctx.lineTo(cx + s, cy);
+        ctx.lineTo(cx, cy + s);
+        ctx.lineTo(cx - s, cy);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      case 'circle':
+        ctx.beginPath();
+        ctx.arc(cx, cy, s, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      case 'triangle':
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - s);
+        ctx.lineTo(cx + s * 0.87, cy + s * 0.5);
+        ctx.lineTo(cx - s * 0.87, cy + s * 0.5);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      case 'square':
+        ctx.fillRect(cx - s * 0.85, cy - s * 0.85, s * 1.7, s * 1.7);
+        break;
+    }
+  };
+}
+
+// ─── Symbool tekenen (afbeelding of ingebouwde vorm) ───
+function drawSymbolInCell(ctx, symbol, colorHex, cellW, cellH) {
+  if (symbol instanceof HTMLImageElement) {
+    const imgAspect = symbol.width / symbol.height;
+    const cellAspect = cellW / cellH;
+    let dw, dh;
+    if (imgAspect > cellAspect) {
+      dw = cellW * SYMBOL_FRAC; dh = dw / imgAspect;
+    } else {
+      dh = cellH * SYMBOL_FRAC; dw = dh * imgAspect;
+    }
+    ctx.imageSmoothingEnabled = dw < symbol.width;
+    const dx = Math.round((cellW - dw) / 2);
+    const dy = Math.round((cellH - dh) / 2);
+    ctx.drawImage(symbol, dx, dy, Math.round(dw), Math.round(dh));
+  } else if (typeof symbol === 'function') {
+    symbol(ctx, cellW, cellH, colorHex);
+  }
+}
+
+// ─── Symbool-silhouet voor de heightmap ───
+function drawSymbolSilhouette(ctx, symbol, cellW, cellH) {
+  if (symbol instanceof HTMLImageElement) {
+    const tmp = document.createElement('canvas');
+    tmp.width = cellW; tmp.height = cellH;
+    const tctx = tmp.getContext('2d');
+    const imgAspect = symbol.width / symbol.height;
+    const cellAspect = cellW / cellH;
+    let dw, dh;
+    if (imgAspect > cellAspect) {
+      dw = cellW * SYMBOL_FRAC; dh = dw / imgAspect;
+    } else {
+      dh = cellH * SYMBOL_FRAC; dw = dh * imgAspect;
+    }
+    tctx.imageSmoothingEnabled = dw < symbol.width;
+    const dx = Math.round((cellW - dw) / 2);
+    const dy = Math.round((cellH - dh) / 2);
+    tctx.drawImage(symbol, dx, dy, Math.round(dw), Math.round(dh));
+    tctx.globalCompositeOperation = 'source-in';
+    tctx.fillStyle = '#ffffff';
+    tctx.fillRect(0, 0, cellW, cellH);
+    ctx.drawImage(tmp, 0, 0);
+  } else if (typeof symbol === 'function') {
+    symbol(ctx, cellW, cellH, '#ffffff');
+  }
+}
+
+function buildNumberAtlas(jokerImages, symbolSources) {
   const cellW = NUMBER_CELL_W;
   const cellH = NUMBER_CELL_H;
   const atlasW = ATLAS_COLS * cellW;
@@ -215,6 +321,8 @@ function buildNumberAtlas(jokerImages) {
   for (let row = 0; row < ATLAS_ROWS; row++) {
     const colorName = COLOR_ROWS[row];
     const hex = RUMMIKUB_COLORS[colorName];
+
+    // Numbers 1-13
     for (let col = 0; col < 13; col++) {
       const number = col + 1;
       const x = col * cellW;
@@ -227,6 +335,8 @@ function buildNumberAtlas(jokerImages) {
       drawNumberInCell(hCtx, number, '#ffffff', cellW, cellH);
       hCtx.restore();
     }
+
+    // Joker
     const jokerImage = jokerImages[colorName];
     if (jokerImage) {
       const jx = JOKER_COL * cellW;
@@ -240,6 +350,24 @@ function buildNumberAtlas(jokerImages) {
         hCtx.filter = `blur(${blur}px)`;
         hCtx.drawImage(sil, 0, 0);
         hCtx.restore();
+      }
+    }
+
+    // Symbol (kolom 14)
+    if (SYMBOL_ENABLED) {
+      const symbol = symbolSources[colorName];
+      if (symbol) {
+        const sx = SYMBOL_COL * cellW;
+        const sy = row * cellH;
+        cCtx.save(); cCtx.translate(sx, sy);
+        drawSymbolInCell(cCtx, symbol, hex, cellW, cellH);
+        cCtx.restore();
+        if (SYMBOL_EMBOSS) {
+          hCtx.save(); hCtx.translate(sx, sy);
+          hCtx.filter = `blur(${blur}px)`;
+          drawSymbolSilhouette(hCtx, symbol, cellW, cellH);
+          hCtx.restore();
+        }
       }
     }
   }
@@ -317,16 +445,23 @@ if (USE_SAVED_ATLAS) {
     if (!path) continue;
     const tex = await loader.loadAsync(path);
     jokerImages[colorName] = tex.image;
+  }
 
-    // Waarschuwing als de afbeelding niet 36×36 is (dan is 0.75 niet exact 1:1)
-    if (tex.image.width !== JOKER_IMAGE_SIZE_PX || tex.image.height !== JOKER_IMAGE_SIZE_PX) {
-      console.warn(
-        `Joker "${colorName}" is ${tex.image.width}×${tex.image.height} ` +
-        `(verwacht ${JOKER_IMAGE_SIZE_PX}×${JOKER_IMAGE_SIZE_PX} voor pixel-perfect 1:1)`
-      );
+  // Symbolen: laad afbeelding of maak ingebouwde vorm
+  const symbolSources = {};
+  if (SYMBOL_ENABLED) {
+    for (const colorName of COLOR_ROWS) {
+      const path = SYMBOL_IMAGE_PATHS[colorName];
+      if (path) {
+        const tex = await loader.loadAsync(path);
+        symbolSources[colorName] = tex.image;
+      } else if (SYMBOL_BUILTIN_SHAPES[colorName]) {
+        symbolSources[colorName] = makeShapeFn(SYMBOL_BUILTIN_SHAPES[colorName]);
+      }
     }
   }
-  const { colorCanvas, normalCanvas } = buildNumberAtlas(jokerImages);
+
+  const { colorCanvas, normalCanvas } = buildNumberAtlas(jokerImages, symbolSources);
 
   numberColorTex = new THREE.CanvasTexture(colorCanvas);
   numberColorTex.colorSpace = THREE.SRGBColorSpace;
@@ -355,7 +490,6 @@ for (let i = 0; i < RACK_SLOT_COUNT; i++) {
   });
 }
 
-// ═══════════════════ SHUFFLE ═══════════════════
 function shuffleArray(arr) {
   for (let i = arr.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -385,7 +519,6 @@ for (let colorIdx = 0; colorIdx < 4; colorIdx++) {
 shuffleArray(allSpecs);
 
 const TILES_PER_STACK = allSpecs.length / STACK_COUNT;
-console.log(`Totaal: ${allSpecs.length} stenen · ${STACK_COUNT} stapels × ${TILES_PER_STACK}`);
 
 const tileData = [];
 for (let stackIdx = 0; stackIdx < STACK_COUNT; stackIdx++) {
@@ -427,7 +560,7 @@ const baseMaterial = new THREE.MeshStandardMaterial({
   metalness: 0.1,
 });
 
-const numberMaterial = new THREE.MeshStandardMaterial({
+const overlayMaterial = new THREE.MeshStandardMaterial({
   map: numberColorTex,
   normalMap: numberNormalTex,
   normalScale: NORMAL_SCALE,
@@ -437,7 +570,7 @@ const numberMaterial = new THREE.MeshStandardMaterial({
   metalness: 0.1,
 });
 
-numberMaterial.onBeforeCompile = (shader) => {
+overlayMaterial.onBeforeCompile = (shader) => {
   shader.uniforms.uAtlasSize = { value: new THREE.Vector2(ATLAS_COLS, ATLAS_ROWS) };
   shader.vertexShader = `
     attribute vec2 aAtlasOffset;
@@ -458,24 +591,46 @@ numberMaterial.onBeforeCompile = (shader) => {
 
 // ═══════════════════ INSTANCED MESHES ═══════════════════
 const baseMesh = new THREE.InstancedMesh(separatedGeo, baseMaterial, tileCount);
-const numberGeometry = new THREE.PlaneGeometry(NUMBER_PLANE_SIZE, NUMBER_PLANE_SIZE);
-const numberMesh = new THREE.InstancedMesh(numberGeometry, numberMaterial, tileCount);
 
-const atlasOffsets = new Float32Array(tileCount * 2);
+const numberGeometry = new THREE.PlaneGeometry(NUMBER_PLANE_SIZE, NUMBER_PLANE_SIZE);
+const numberMesh = new THREE.InstancedMesh(numberGeometry, overlayMaterial, tileCount);
+
+const numberAtlasOffsets = new Float32Array(tileCount * 2);
 tileData.forEach((tile, i) => {
-  atlasOffsets[i * 2]     = tile.atlasCol / ATLAS_COLS;
-  atlasOffsets[i * 2 + 1] = 1 - (tile.atlasRow + 1) / ATLAS_ROWS;
+  numberAtlasOffsets[i * 2]     = tile.atlasCol / ATLAS_COLS;
+  numberAtlasOffsets[i * 2 + 1] = 1 - (tile.atlasRow + 1) / ATLAS_ROWS;
 });
 numberGeometry.setAttribute(
   'aAtlasOffset',
-  new THREE.InstancedBufferAttribute(atlasOffsets, 2)
+  new THREE.InstancedBufferAttribute(numberAtlasOffsets, 2)
 );
+
+let symbolGeometry = null;
+let symbolMesh = null;
+let symbolAtlasOffsets = null;
+
+if (SYMBOL_ENABLED) {
+  symbolGeometry = new THREE.PlaneGeometry(SYMBOL_PLANE_SIZE, SYMBOL_PLANE_SIZE);
+  symbolMesh = new THREE.InstancedMesh(symbolGeometry, overlayMaterial, tileCount);
+
+  symbolAtlasOffsets = new Float32Array(tileCount * 2);
+  tileData.forEach((tile, i) => {
+    symbolAtlasOffsets[i * 2]     = SYMBOL_COL / ATLAS_COLS;
+    symbolAtlasOffsets[i * 2 + 1] = 1 - (tile.atlasRow + 1) / ATLAS_ROWS;
+  });
+  symbolGeometry.setAttribute(
+    'aAtlasOffset',
+    new THREE.InstancedBufferAttribute(symbolAtlasOffsets, 2)
+  );
+  symbolMesh.frustumCulled = false;
+}
 
 baseMesh.frustumCulled = false;
 numberMesh.frustumCulled = false;
 
 scene.add(baseMesh);
 scene.add(numberMesh);
+if (symbolMesh) scene.add(symbolMesh);
 
 // ═══════════════════ CAMERA AUTO-FIT ═══════════════════
 const bbox = new THREE.Box3();
@@ -518,11 +673,9 @@ function findNextEmptyRackSlot() {
 function takeFromStack(tileIndex, rackSlot) {
   const tile = tileData[tileIndex];
   const target = rackSlotPositions[rackSlot];
-
   tile.state = 'rack';
   tile.rackSlot = rackSlot;
   rackOccupant[rackSlot] = tileIndex;
-
   tile.animating = true;
   tile.animStart = performance.now();
   tile.animFrom = { x: tile.curX, y: tile.curY, z: tile.curZ, rotY: tile.curRotY };
@@ -534,7 +687,6 @@ function returnToStack(tileIndex) {
   rackOccupant[tile.rackSlot] = null;
   tile.state = 'stack';
   tile.rackSlot = -1;
-
   tile.animating = true;
   tile.animStart = performance.now();
   tile.animFrom = { x: tile.curX, y: tile.curY, z: tile.curZ, rotY: tile.curRotY };
@@ -554,7 +706,7 @@ function updateHUD(lastPick) {
 }
 updateHUD();
 
-// ═══════════════════ RESET (reshuffle + jitter + instant snap) ═══════════════════
+// ═══════════════════ RESET ═══════════════════
 function resetAndReshuffle() {
   shuffleArray(allSpecs);
 
@@ -583,15 +735,22 @@ function resetAndReshuffle() {
     tile.state = 'stack';
     tile.rackSlot = -1;
 
-    atlasOffsets[i * 2]     = tile.atlasCol / ATLAS_COLS;
-    atlasOffsets[i * 2 + 1] = 1 - (tile.atlasRow + 1) / ATLAS_ROWS;
+    numberAtlasOffsets[i * 2]     = tile.atlasCol / ATLAS_COLS;
+    numberAtlasOffsets[i * 2 + 1] = 1 - (tile.atlasRow + 1) / ATLAS_ROWS;
+
+    if (SYMBOL_ENABLED && symbolAtlasOffsets) {
+      symbolAtlasOffsets[i * 2]     = SYMBOL_COL / ATLAS_COLS;
+      symbolAtlasOffsets[i * 2 + 1] = 1 - (tile.atlasRow + 1) / ATLAS_ROWS;
+    }
   }
 
   rackOccupant.fill(null);
   numberGeometry.attributes.aAtlasOffset.needsUpdate = true;
+  if (SYMBOL_ENABLED && symbolGeometry) {
+    symbolGeometry.attributes.aAtlasOffset.needsUpdate = true;
+  }
 
   updateHUD();
-  console.log('Reset: opnieuw geshuffeld + ge-jitterd');
 }
 
 const resetBtn = document.createElement('button');
@@ -619,10 +778,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
 
   if (tile.state === 'stack') {
     const slot = findNextEmptyRackSlot();
-    if (slot === -1) {
-      console.log('Rack vol!');
-      return;
-    }
+    if (slot === -1) return;
     takeFromStack(id, slot);
 
     const colorName = COLOR_ROWS[tile.atlasRow];
@@ -664,15 +820,17 @@ renderer.setAnimationLoop(() => {
     }
 
     const totalRotY = tile.curRotY + angle;
+    const sinR = Math.sin(totalRotY);
+    const cosR = Math.cos(totalRotY);
 
+    // Basis
     dummy.position.set(tile.curX, tile.curY, tile.curZ);
     dummy.rotation.set(0, totalRotY, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     baseMesh.setMatrixAt(i, dummy.matrix);
 
-    const cosR = Math.cos(totalRotY);
-    const sinR = Math.sin(totalRotY);
+    // Nummer-vlak
     dummy.position.set(
       tile.curX + offsetZ * sinR,
       tile.curY + NUMBER_PLANE_Y,
@@ -681,10 +839,23 @@ renderer.setAnimationLoop(() => {
     dummy.rotation.set(0, totalRotY, 0);
     dummy.updateMatrix();
     numberMesh.setMatrixAt(i, dummy.matrix);
+
+    // Symbool-vlak
+    if (symbolMesh) {
+      dummy.position.set(
+        tile.curX + offsetZ * sinR,
+        tile.curY + SYMBOL_PLANE_Y,
+        tile.curZ + offsetZ * cosR
+      );
+      dummy.rotation.set(0, totalRotY, 0);
+      dummy.updateMatrix();
+      symbolMesh.setMatrixAt(i, dummy.matrix);
+    }
   }
 
   baseMesh.instanceMatrix.needsUpdate = true;
   numberMesh.instanceMatrix.needsUpdate = true;
+  if (symbolMesh) symbolMesh.instanceMatrix.needsUpdate = true;
 
   renderer.render(scene, camera);
 });
