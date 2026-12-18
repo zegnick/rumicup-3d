@@ -14,13 +14,13 @@ const JOKER_IMAGE_PATHS = {
   yellow: 'joker-yellow.png',
 };
 
-const USE_SAVED_ATLAS         = false;
+const USE_SAVED_ATLAS         = true;
 const SAVED_ATLAS_COLOR_PATH  = 'numbers-atlas-color.png';
 const SAVED_ATLAS_NORMAL_PATH = 'numbers-atlas-normal.png';
 const AUTO_DOWNLOAD_ATLAS     = false;
 
 const NORMAL_SCALE = new THREE.Vector2(1, 1);
-const NUMBER_CENTER_Y    = 0.38;
+const NUMBER_CENTER_Y    = 0.35;
 const NUMBER_CIRCLE_DIAM = 0.55;
 
 const NUMBER_CELL_H = 48;
@@ -33,14 +33,13 @@ const JOKER_EMBOSS        = true;
 
 // ─── Symbolen ───
 const SYMBOL_ENABLED   = true;
-const SYMBOL_COL       = 14;               // nieuwe kolom in atlas
-const SYMBOL_IMAGE_SIZE_PX = 36;           // pixel-perfect source
-const SYMBOL_FRAC      = SYMBOL_IMAGE_SIZE_PX / NUMBER_CELL_H;  // 0.75
-const SYMBOL_CENTER_Y  = 0.78;             // fractie vanaf bovenkant +Z-vlak
-const SYMBOL_PLANE_SIZE = 0.9;             // vlak-grootte (bevat padding)
+const SYMBOL_COL       = 14;
+const SYMBOL_IMAGE_SIZE_PX = 36;
+const SYMBOL_FRAC      = SYMBOL_IMAGE_SIZE_PX / NUMBER_CELL_H;
+const SYMBOL_CENTER_Y  = 0.78;
+const SYMBOL_PLANE_SIZE = 0.9;
 const SYMBOL_EMBOSS    = true;
 
-// Afbeeldingspaden per kleur — null = gebruik ingebouwde vorm
 const SYMBOL_IMAGE_PATHS = {
   black:  null,
   blue:   null,
@@ -48,14 +47,12 @@ const SYMBOL_IMAGE_PATHS = {
   yellow: null,
 };
 
-// Ingebouwde vormen (gebruikt als pad null is)
 const SYMBOL_BUILTIN_SHAPES = {
   black:  'diamond',
   blue:   'circle',
   red:    'triangle',
   yellow: 'square',
 };
-// ─── Einde symbolen ───
 
 const NUMBER_PLANE_SIZE = NUMBER_CIRCLE_DIAM * Math.min(W, H);
 const NUMBER_PLANE_Y    = (0.5 - NUMBER_CENTER_Y) * H;
@@ -200,7 +197,6 @@ function drawJokerInCell(ctx, img, cellW, cellH) {
   ctx.drawImage(img, dx, dy, Math.round(dw), Math.round(dh));
 }
 
-// ─── Ingebouwde symbool-vormen ───
 function makeShapeFn(shapeName) {
   return (ctx, w, h, color) => {
     const cx = w / 2, cy = h / 2;
@@ -236,7 +232,6 @@ function makeShapeFn(shapeName) {
   };
 }
 
-// ─── Symbool tekenen (afbeelding of ingebouwde vorm) ───
 function drawSymbolInCell(ctx, symbol, colorHex, cellW, cellH) {
   if (symbol instanceof HTMLImageElement) {
     const imgAspect = symbol.width / symbol.height;
@@ -256,7 +251,6 @@ function drawSymbolInCell(ctx, symbol, colorHex, cellW, cellH) {
   }
 }
 
-// ─── Symbool-silhouet voor de heightmap ───
 function drawSymbolSilhouette(ctx, symbol, cellW, cellH) {
   if (symbol instanceof HTMLImageElement) {
     const tmp = document.createElement('canvas');
@@ -322,7 +316,6 @@ function buildNumberAtlas(jokerImages, symbolSources) {
     const colorName = COLOR_ROWS[row];
     const hex = RUMMIKUB_COLORS[colorName];
 
-    // Numbers 1-13
     for (let col = 0; col < 13; col++) {
       const number = col + 1;
       const x = col * cellW;
@@ -336,7 +329,6 @@ function buildNumberAtlas(jokerImages, symbolSources) {
       hCtx.restore();
     }
 
-    // Joker
     const jokerImage = jokerImages[colorName];
     if (jokerImage) {
       const jx = JOKER_COL * cellW;
@@ -353,7 +345,6 @@ function buildNumberAtlas(jokerImages, symbolSources) {
       }
     }
 
-    // Symbol (kolom 14)
     if (SYMBOL_ENABLED) {
       const symbol = symbolSources[colorName];
       if (symbol) {
@@ -416,6 +407,118 @@ function downloadCanvas(canvas, filename) {
   });
 }
 
+// ═══════════════════ RUMMIKUB REGELS ═══════════════════
+function printRules() {
+  console.log(`
+════════════════════════════════════════════════════════════════
+                     RUMMIKUB SPELREGELS
+════════════════════════════════════════════════════════════════
+
+DOEL
+  Wees de eerste speler die al zijn stenen op tafel legt.
+
+STEENSOORTEN (108 stuks)
+  • 4 kleuren: zwart, blauw, rood, geel
+  • Nummers 1–13 (elke combinatie 2× = 104 stenen)
+  • 4 jokers (1 per kleur, als wildcard)
+
+GELDIGE MELDS
+  1. GROEP (set):
+     • 3 of 4 stenen met HETZELFDE nummer
+     • Verschillende kleuren
+     • Voorbeeld: 7-zwart, 7-blauw, 7-rood
+
+  2. REEKS (run):
+     • 3 of meer OPEENVOLGENDE nummers
+     • Zelfde kleur
+     • Voorbeeld: 5-blauw, 6-blauw, 7-blauw, 8-blauw
+
+JOKER-REGELS
+  • Joker vervangt elke steen (kleur + nummer)
+  • In een groep: vult ontbrekende kleur
+  • In een reeks: vult ontbrekend nummer
+  • Op tafel moet een joker altijd vervangbaar zijn
+    door een echte steen
+
+SPELVERLOOP
+  • Elke speler begint met 14 stenen op zijn rack
+  • Om de beurt: leg stenen uit je rack op tafel
+  • Eerste beurt: som van je eerste meld ≥ 30 punten
+  • Eerste meld: alleen eigen stenen, geen aanpassingen
+  • Daarna: je mag bestaande melds aanpassen/uitbreiden
+  • Aan het eind van je beurt: minstens 1 steen gespeeld
+
+PUNTENTELLING
+  • Genummerde stenen: waarde = nummer (1–13)
+  • Joker: 30 punten (bij overgebleven stenen aan het eind)
+
+WINNAAR
+  • Eerste speler met leeg rack
+
+════════════════════════════════════════════════════════════════
+  `);
+}
+
+function tilePoints(tile) {
+  return tile.atlasCol === JOKER_COL ? 30 : tile.atlasCol + 1;
+}
+
+function isValidGroup(tiles) {
+  if (tiles.length < 3 || tiles.length > 4) return false;
+  const nonJokers = tiles.filter(t => t.atlasCol !== JOKER_COL);
+  if (nonJokers.length === 0) return false;
+
+  const number = nonJokers[0].atlasCol + 1;
+  const usedColors = new Set();
+  for (const t of nonJokers) {
+    if (t.atlasCol + 1 !== number) return false;
+    if (usedColors.has(t.colorIdx)) return false;
+    usedColors.add(t.colorIdx);
+  }
+  return true;
+}
+
+function isValidRun(tiles) {
+  if (tiles.length < 3) return false;
+  const nonJokers = tiles.filter(t => t.atlasCol !== JOKER_COL);
+  const jokers = tiles.filter(t => t.atlasCol === JOKER_COL);
+  if (nonJokers.length === 0) return false;
+
+  const color = nonJokers[0].colorIdx;
+  if (!nonJokers.every(t => t.colorIdx === color)) return false;
+
+  const numbers = nonJokers.map(t => t.atlasCol + 1).sort((a, b) => a - b);
+  for (let i = 1; i < numbers.length; i++) {
+    if (numbers[i] === numbers[i - 1]) return false;
+  }
+
+  let gaps = 0;
+  for (let i = 1; i < numbers.length; i++) {
+    gaps += numbers[i] - numbers[i - 1] - 1;
+  }
+  const extra = jokers.length - gaps;
+  if (extra < 0) return false;
+
+  const min = numbers[0];
+  const max = numbers[numbers.length - 1];
+  for (let x = 0; x <= extra; x++) {
+    const y = extra - x;
+    if (min - x >= 1 && max + y <= 13) return true;
+  }
+  return false;
+}
+
+function validateMeld(tiles) {
+  const isGroup = isValidGroup(tiles);
+  const isRun = isValidRun(tiles);
+  return {
+    valid: isGroup || isRun,
+    type: isGroup ? 'group' : (isRun ? 'run' : null),
+    points: tiles.reduce((sum, t) => sum + tilePoints(t), 0),
+  };
+}
+// ══════════════════════════════════════════════════════
+
 // ═══════════════════ SETUP ═══════════════════
 const { geometry: separatedGeo } = createSeparatedUVs(originalGeometry, W, H, D);
 
@@ -447,7 +550,6 @@ if (USE_SAVED_ATLAS) {
     jokerImages[colorName] = tex.image;
   }
 
-  // Symbolen: laad afbeelding of maak ingebouwde vorm
   const symbolSources = {};
   if (SYMBOL_ENABLED) {
     for (const colorName of COLOR_ROWS) {
@@ -627,6 +729,9 @@ if (SYMBOL_ENABLED) {
 
 baseMesh.frustumCulled = false;
 numberMesh.frustumCulled = false;
+
+// Handmatige bounding sphere zodat raycast alle posities dekt (ook rack)
+baseMesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, -8, 0), 30);
 
 scene.add(baseMesh);
 scene.add(numberMesh);
@@ -823,14 +928,12 @@ renderer.setAnimationLoop(() => {
     const sinR = Math.sin(totalRotY);
     const cosR = Math.cos(totalRotY);
 
-    // Basis
     dummy.position.set(tile.curX, tile.curY, tile.curZ);
     dummy.rotation.set(0, totalRotY, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     baseMesh.setMatrixAt(i, dummy.matrix);
 
-    // Nummer-vlak
     dummy.position.set(
       tile.curX + offsetZ * sinR,
       tile.curY + NUMBER_PLANE_Y,
@@ -840,7 +943,6 @@ renderer.setAnimationLoop(() => {
     dummy.updateMatrix();
     numberMesh.setMatrixAt(i, dummy.matrix);
 
-    // Symbool-vlak
     if (symbolMesh) {
       dummy.position.set(
         tile.curX + offsetZ * sinR,
@@ -859,3 +961,6 @@ renderer.setAnimationLoop(() => {
 
   renderer.render(scene, camera);
 });
+
+// ═══════════════════ START ═══════════════════
+printRules();
